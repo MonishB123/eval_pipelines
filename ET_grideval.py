@@ -236,11 +236,11 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     model_path = args.checkpoints + "best_model.pth"
     if os.path.exists(model_path):
         try:
-        checkpoint = torch.load(model_path, map_location=device)
-        if 'model_state_dict' in checkpoint:
-            model.load_state_dict(checkpoint['model_state_dict'])
-        else:
-            model.load_state_dict(checkpoint)
+            checkpoint = torch.load(model_path, map_location=device)
+            if 'model_state_dict' in checkpoint:
+                model.load_state_dict(checkpoint['model_state_dict'])
+            else:
+                model.load_state_dict(checkpoint)
         except Exception as e:
             print(f"Warning: Could not load pre-trained model: {e}")
             print("Using randomly initialized model...")
