@@ -238,21 +238,21 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     model_path = args.checkpoints + "best_model.pth"
     if os.path.exists(model_path) and not args.no_pretrained:
         try:
-        checkpoint = torch.load(model_path, map_location=device)
-        if 'model_state_dict' in checkpoint:
-                # Load only the non-pruning related parameters
-                state_dict = checkpoint['model_state_dict']
-                # Filter out pruning-related parameters to allow different pruning ratios
-                filtered_state_dict = {k: v for k, v in state_dict.items() 
-                                     if not any(prune_key in k for prune_key in ['prune_ratio', 'distance_fn', 'distance_metric'])}
-                model.load_state_dict(filtered_state_dict, strict=False)
-                print(f"Loaded pre-trained model (excluding pruning parameters)")
-        else:
-                # Load only non-pruning parameters
-                filtered_state_dict = {k: v for k, v in checkpoint.items() 
-                                     if not any(prune_key in k for prune_key in ['prune_ratio', 'distance_fn', 'distance_metric'])}
-                model.load_state_dict(filtered_state_dict, strict=False)
-                print(f"Loaded pre-trained model (excluding pruning parameters)")
+            checkpoint = torch.load(model_path, map_location=device)
+            if 'model_state_dict' in checkpoint:
+                    # Load only the non-pruning related parameters
+                    state_dict = checkpoint['model_state_dict']
+                    # Filter out pruning-related parameters to allow different pruning ratios
+                    filtered_state_dict = {k: v for k, v in state_dict.items() 
+                                        if not any(prune_key in k for prune_key in ['prune_ratio', 'distance_fn', 'distance_metric'])}
+                    model.load_state_dict(filtered_state_dict, strict=False)
+                    print(f"Loaded pre-trained model (excluding pruning parameters)")
+            else:
+                    # Load only non-pruning parameters
+                    filtered_state_dict = {k: v for k, v in checkpoint.items() 
+                                        if not any(prune_key in k for prune_key in ['prune_ratio', 'distance_fn', 'distance_metric'])}
+                    model.load_state_dict(filtered_state_dict, strict=False)
+                    print(f"Loaded pre-trained model (excluding pruning parameters)")
         except Exception as e:
             print(f"Warning: Could not load pre-trained model: {e}")
             print("Using randomly initialized model...")
