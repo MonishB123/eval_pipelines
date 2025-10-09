@@ -209,8 +209,10 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     """Run a single experiment with given pruning ratio"""
     print(f"  Run {run_id + 1}/10 - Pruning ratio: {prune_ratio:.1%}")
     
-    # Set seed for reproducibility (different seed for each run)
-    set_seed(args.seed + run_id)
+    # Set seed for reproducibility (different seed for each pruning ratio and run)
+    # Use prune_ratio as a multiplier to ensure different pruning ratios get different seed sequences
+    seed_offset = int(prune_ratio * 10000) + run_id
+    set_seed(args.seed + seed_offset)
     device = torch.device("cuda" if torch.cuda.is_available() and not args.cpu else "cpu")
     
     # Load test data
