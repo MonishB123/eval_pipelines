@@ -234,20 +234,41 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
         use_solar=args.use_solar,
     ).to(device)
     
-    # Load pre-trained model if available
+    # Load pre-trained model if available (but don't overwrite pruning configuration)
     model_path = args.checkpoints + "best_model.pth"
-    if os.path.exists(model_path):
+    if os.path.exists(model_path) and not args.no_pretrained:
         try:
-            checkpoint = torch.load(model_path, map_location=device)
-            if 'model_state_dict' in checkpoint:
-                model.load_state_dict(checkpoint['model_state_dict'])
-            else:
-                model.load_state_dict(checkpoint)
+        checkpoint = torch.load(model_path, map_location=device)
+        if 'model_state_dict' in checkpoint:
+                # Load only the non-pruning related parameters
+                state_dict = checkpoint['model_state_dict']
+                # Filter out pruning-related parameters to allow different pruning ratios
+                filtered_state_dict = {k: v for k, v in state_dict.items() 
+                                     if not any(prune_key in k for prune_key in ['prune_ratio', 'distance_fn', 'distance_metric'])}
+                model.load_state_dict(filtered_state_dict, strict=False)
+                print(f"Loaded pre-trained model (excluding pruning parameters)")
+        else:
+                # Load only non-pruning parameters
+                filtered_state_dict = {k: v for k, v in checkpoint.items() 
+                                     if not any(prune_key in k for prune_key in ['prune_ratio', 'distance_fn', 'distance_metric'])}
+                model.load_state_dict(filtered_state_dict, strict=False)
+                print(f"Loaded pre-trained model (excluding pruning parameters)")
         except Exception as e:
             print(f"Warning: Could not load pre-trained model: {e}")
             print("Using randomly initialized model...")
+    else:
+        if args.no_pretrained:
+            print("Pre-trained model loading disabled, using randomly initialized model...")
+        else:
+            print("No pre-trained model found, using randomly initialized model...")
     
     model.eval()
+    
+    # Debug: Print model pruning configuration
+    if hasattr(model.graph_ssm, 'prune_ratio'):
+        print(f"    Model prune_ratio: {model.graph_ssm.prune_ratio}")
+    if hasattr(model.graph_ssm, 'distance_metric'):
+        print(f"    Model distance_metric: {model.graph_ssm.distance_metric}")
     
     # Evaluate model
     criterion = nn.MSELoss()
@@ -549,6 +570,9 @@ def build_argparser() -> argparse.Namespace:
     parser.add_argument("--use_solar", action="store_true", help="Use Solar dataset instead of ETT", default=False)
     parser.add_argument("--solar_root_path", type=str, default="/data/eval_pipelines/datasets", help="Root path for Solar dataset")
     parser.add_argument("--solar_data_path", type=str, default="solar_AL.txt", help="Solar dataset file name")
+    
+    # Debug options
+    parser.add_argument("--no_pretrained", action="store_true", help="Don't load pre-trained models (use random initialization)", default=False)
     
     return parser.parse_args()
 
