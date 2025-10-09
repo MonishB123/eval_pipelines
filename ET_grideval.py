@@ -67,6 +67,7 @@ class TimeSeriesForecaster(nn.Module):
         d_conv: int = 4,
         expand: int = 2,
         prune_ratio: float = 0.15,  # ADDED: pruning ratio parameter
+        use_solar: bool = False,  # ADDED: Solar dataset flag
     ) -> None:
         super().__init__()
         self.seq_len = seq_len
@@ -230,6 +231,7 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
         d_conv=args.d_conv,
         expand=args.expand,
         prune_ratio=prune_ratio,
+        use_solar=args.use_solar,
     ).to(device)
     
     # Load pre-trained model if available
@@ -543,12 +545,34 @@ def build_argparser() -> argparse.Namespace:
     parser.add_argument("--expand", type=int, default=2, help="Expansion ratio in GraphSSM")
     parser.add_argument("--cpu", action="store_true", help="Force CPU even if CUDA is available")
     
+    # Solar dataset specific
+    parser.add_argument("--use_solar", action="store_true", help="Use Solar dataset instead of ETT", default=False)
+    parser.add_argument("--solar_root_path", type=str, default="/data/scratch/nzubic/LongSeqFlow/other/time_series_datasets/iTransformer_datasets/Solar", help="Root path for Solar dataset")
+    parser.add_argument("--solar_data_path", type=str, default="solar_AL.txt", help="Solar dataset file name")
+    
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     # Parse arguments
     args = build_argparser()
+    
+    # Configure Solar dataset if requested
+    if args.use_solar:
+        print("Using Solar dataset configuration...")
+        args.data = "Solar"
+        args.root_path = args.solar_root_path
+        args.data_path = args.solar_data_path
+        args.enc_in = 137
+        args.dec_in = 137
+        args.c_out = 137
+        args.seq_len = 720
+        args.label_len = 48
+        args.pred_len = 96
+        args.features = "M"
+        args.d_model = 32
+        print(f"Solar dataset: {args.root_path}/{args.data_path}")
+        print(f"Features: {args.enc_in}, Seq len: {args.seq_len}, Pred len: {args.pred_len}")
     
     # Set random seed for reproducibility
     set_seed(args.seed)
