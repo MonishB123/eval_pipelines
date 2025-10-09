@@ -140,7 +140,7 @@ class TimeSeriesForecaster(nn.Module):
         return output
 
 
-def evaluate_model(model: nn.Module, loader: DataLoader, device: torch.device, criterion) -> Tuple[float, dict, float]:
+def evaluate_model(model: nn.Module, loader: DataLoader, device: torch.device, criterion, args) -> Tuple[float, dict, float]:
     """Evaluate model and return loss, metrics, and inference time"""
     model.eval()
     total_loss = 0.0
@@ -169,11 +169,19 @@ def evaluate_model(model: nn.Module, loader: DataLoader, device: torch.device, c
             total_inference_time += inference_time
             batch_count += 1
             
-            loss = criterion(outputs, batch_y)
+            # Extract only the prediction part from batch_y (remove label_len overlap)
+            # batch_y contains [label_len + pred_len], we only want the pred_len part
+            if batch_y.shape[1] > args.pred_len:
+                # Remove the label_len part, keep only pred_len
+                batch_y_pred = batch_y[:, -args.pred_len:, :]
+            else:
+                batch_y_pred = batch_y
+            
+            loss = criterion(outputs, batch_y_pred)
             total_loss += loss.item() * batch_x.size(0)
             
             all_preds.append(outputs.detach().cpu().numpy())
-            all_trues.append(batch_y.detach().cpu().numpy())
+            all_trues.append(batch_y_pred.detach().cpu().numpy())
     
     # Compute metrics (similar to MambaTS)
     preds = np.concatenate(all_preds, axis=0)
@@ -228,11 +236,11 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     model_path = args.checkpoints + "best_model.pth"
     if os.path.exists(model_path):
         try:
-            checkpoint = torch.load(model_path, map_location=device)
-            if 'model_state_dict' in checkpoint:
-                model.load_state_dict(checkpoint['model_state_dict'])
-            else:
-                model.load_state_dict(checkpoint)
+        checkpoint = torch.load(model_path, map_location=device)
+        if 'model_state_dict' in checkpoint:
+            model.load_state_dict(checkpoint['model_state_dict'])
+        else:
+            model.load_state_dict(checkpoint)
         except Exception as e:
             print(f"Warning: Could not load pre-trained model: {e}")
             print("Using randomly initialized model...")
@@ -241,7 +249,7 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     
     # Evaluate model
     criterion = nn.MSELoss()
-    loss, metrics, avg_inference_time = evaluate_model(model, test_loader, device, criterion)
+    loss, metrics, avg_inference_time = evaluate_model(model, test_loader, device, criterion, args)
     
     # Return results
     results = {
