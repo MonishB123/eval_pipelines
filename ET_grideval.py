@@ -25,7 +25,7 @@ from torch.utils.data import DataLoader
 
 # Add MambaTS to path to use their data providers
 # Since eval_forecasting.py is now in ~/data and gg_ssms repo is in ~/workspace
-gg_ssms_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "workspace")
+gg_ssms_path = os.path.join("/", "workspace")
 mamba_ts_path = os.path.join(gg_ssms_path, "MambaTS")
 
 # Check if paths exist and provide helpful error messages
