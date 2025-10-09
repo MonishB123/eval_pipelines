@@ -592,9 +592,9 @@ if __name__ == "__main__":
         args.enc_in = 137
         args.dec_in = 137
         args.c_out = 137
-        args.seq_len = 48
-        args.label_len = 24
-        args.pred_len = 24
+        args.seq_len = 96
+        args.label_len = 96
+        args.pred_len = 96
         args.features = "M"
         args.d_model = 32
         print(f"Solar dataset: {args.root_path}/{args.data_path}")
