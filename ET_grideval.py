@@ -547,7 +547,7 @@ def build_argparser() -> argparse.Namespace:
     
     # Solar dataset specific
     parser.add_argument("--use_solar", action="store_true", help="Use Solar dataset instead of ETT", default=False)
-    parser.add_argument("--solar_root_path", type=str, default="/data/scratch/nzubic/LongSeqFlow/other/time_series_datasets/iTransformer_datasets/Solar", help="Root path for Solar dataset")
+    parser.add_argument("--solar_root_path", type=str, default="/data/eval_pipelines/datasets", help="Root path for Solar dataset")
     parser.add_argument("--solar_data_path", type=str, default="solar_AL.txt", help="Solar dataset file name")
     
     return parser.parse_args()
