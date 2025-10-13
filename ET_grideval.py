@@ -127,14 +127,8 @@ class TimeSeriesForecaster(nn.Module):
                     p /= math.sqrt(2)
 
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
-        # x_enc: [B, seq_len, enc_in]
+        # x_enc: [B, seq_len, enc_in] - already normalized by MambaTS data provider
         b, seq_len, enc_in = x_enc.shape
-        
-        # Normalize (similar to MambaTS)
-        means = x_enc.mean(1, keepdim=True).detach()
-        x_enc = x_enc - means
-        stdev = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5).detach()
-        x_enc /= stdev
         
         # Embed input features: [B, seq_len, enc_in] -> [B, seq_len, d_model]
         embedded = self.input_embedding(x_enc)
@@ -158,10 +152,7 @@ class TimeSeriesForecaster(nn.Module):
         # Project to output: [B, pred_len, d_model] -> [B, pred_len, c_out]
         output = self.output_projection(processed)
         
-        # De-normalize
-        output = output * (stdev[:, [0], :].repeat(1, self.pred_len, 1))
-        output = output + (means[:, [0], :].repeat(1, self.pred_len, 1))
-        
+        # No denormalization needed - data is already globally normalized by MambaTS
         return output
 
 
