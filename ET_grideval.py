@@ -237,7 +237,7 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     ).to(device)
     
     # Load pre-trained model if available (but don't overwrite pruning configuration)
-    model_path = args.checkpoints + "best_model.pth"
+    model_path = os.path.join(args.checkpoints, "best_model.pth")
     if os.path.exists(model_path) and not args.no_pretrained:
         try:
             checkpoint = torch.load(model_path, map_location=device)
@@ -504,9 +504,9 @@ def build_argparser() -> argparse.Namespace:
     parser.add_argument("--results", type=str, default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results"), help="location of model checkpoints")
     
     # Forecasting task
-    parser.add_argument("--seq_len", type=int, default=48, help="input sequence length")
-    parser.add_argument("--label_len", type=int, default=24, help="start token length")
-    parser.add_argument("--pred_len", type=int, default=24, help="prediction sequence length")
+    parser.add_argument("--seq_len", type=int, default=96, help="input sequence length")
+    parser.add_argument("--label_len", type=int, default=48, help="start token length")
+    parser.add_argument("--pred_len", type=int, default=96, help="prediction sequence length")
     parser.add_argument("--seasonal_patterns", type=str, default="Monthly", help="subset for M4")
     parser.add_argument("--inverse", action="store_true", help="inverse output data", default=False)
     
@@ -593,7 +593,7 @@ if __name__ == "__main__":
         args.dec_in = 137
         args.c_out = 137
         args.seq_len = 96
-        args.label_len = 96
+        args.label_len = 48
         args.pred_len = 96
         args.features = "M"
         args.d_model = 32
