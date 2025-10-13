@@ -237,24 +237,54 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     ).to(device)
     
     # Load pre-trained model if available (but don't overwrite pruning configuration)
-    model_path = os.path.join(args.checkpoints, "best_model.pth")
+    # Construct the correct model path based on training configuration
+    setting_name = "{}_{}_{}_{}_ft{}_sl{}_ll{}_pl{}_dm{}_pr{}_{}".format(
+        args.task_name,
+        args.model_id,
+        args.model,
+        args.data,
+        args.features,
+        args.seq_len,
+        args.label_len,
+        args.pred_len,
+        args.d_model,
+        0.15,  # Use the training prune_ratio (0.15)
+        args.des,
+    )
+    model_path = os.path.join(args.checkpoints, setting_name, "checkpoint.pth")
+    print(f"Looking for pre-trained model at: {model_path}")
+    
     if os.path.exists(model_path) and not args.no_pretrained:
         try:
             checkpoint = torch.load(model_path, map_location=device)
+            print(f"Checkpoint keys: {list(checkpoint.keys())}")
+            
             if 'model_state_dict' in checkpoint:
-                    # Load only the non-pruning related parameters
+                    # Load the model state dict
                     state_dict = checkpoint['model_state_dict']
-                    # Filter out pruning-related parameters to allow different pruning ratios
-                    filtered_state_dict = {k: v for k, v in state_dict.items() 
-                                        if not any(prune_key in k for prune_key in ['prune_ratio', 'distance_fn', 'distance_metric'])}
-                    model.load_state_dict(filtered_state_dict, strict=False)
-                    print(f"Loaded pre-trained model (excluding pruning parameters)")
+                    print(f"Found checkpoint with model_state_dict")
+                    print(f"State dict keys: {list(state_dict.keys())}")
+                    print(f"Number of parameters: {len(state_dict)}")
+                    
+                    # Load all parameters (pruning config is handled by model initialization)
+                    missing_keys, unexpected_keys = model.load_state_dict(state_dict, strict=False)
+                    print(f"Loaded pre-trained model weights successfully")
+                    if missing_keys:
+                        print(f"Missing keys: {missing_keys}")
+                    if unexpected_keys:
+                        print(f"Unexpected keys: {unexpected_keys}")
             else:
-                    # Load only non-pruning parameters
-                    filtered_state_dict = {k: v for k, v in checkpoint.items() 
-                                        if not any(prune_key in k for prune_key in ['prune_ratio', 'distance_fn', 'distance_metric'])}
-                    model.load_state_dict(filtered_state_dict, strict=False)
-                    print(f"Loaded pre-trained model (excluding pruning parameters)")
+                    # Direct state dict
+                    print(f"Found direct state dict")
+                    print(f"State dict keys: {list(checkpoint.keys())}")
+                    print(f"Number of parameters: {len(checkpoint)}")
+                    
+                    missing_keys, unexpected_keys = model.load_state_dict(checkpoint, strict=False)
+                    print(f"Loaded pre-trained model weights successfully")
+                    if missing_keys:
+                        print(f"Missing keys: {missing_keys}")
+                    if unexpected_keys:
+                        print(f"Unexpected keys: {unexpected_keys}")
         except Exception as e:
             print(f"Warning: Could not load pre-trained model: {e}")
             print("Using randomly initialized model...")
@@ -266,11 +296,16 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     
     model.eval()
     
-    # Debug: Print model pruning configuration
-    if hasattr(model.graph_ssm, 'prune_ratio'):
-        print(f"    Model prune_ratio: {model.graph_ssm.prune_ratio}")
-    if hasattr(model.graph_ssm, 'distance_metric'):
-        print(f"    Model distance_metric: {model.graph_ssm.distance_metric}")
+    # Debug: Print model configuration
+    print(f"    Model configuration:")
+    print(f"      enc_in: {model.enc_in}, c_out: {model.c_out}")
+    print(f"      seq_len: {model.seq_len}, pred_len: {model.pred_len}")
+    print(f"      d_model: {model.d_model}")
+    print(f"      GraphSSM prune_ratio: {model.graph_ssm.prune_ratio}")
+    print(f"      GraphSSM distance_metric: {model.graph_ssm.distance_metric}")
+    print(f"      GraphSSM d_state: {model.graph_ssm.d_state}")
+    print(f"      GraphSSM d_conv: {model.graph_ssm.d_conv}")
+    print(f"      GraphSSM expand: {model.graph_ssm.expand}")
     
     # Evaluate model
     criterion = nn.MSELoss()
