@@ -364,6 +364,35 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     
     # Evaluate model
     criterion = nn.MSELoss()
+    
+    # Debug: Test a single batch to see what's happening
+    print(f"    Debug: Testing single batch...")
+    model.eval()
+    with torch.no_grad():
+        for batch_x, batch_y, batch_x_mark, batch_y_mark in test_loader:
+            batch_x = batch_x.to(device).float()
+            batch_y = batch_y.to(device).float()
+            batch_x_mark = batch_x_mark.to(device).float()
+            batch_y_mark = batch_y_mark.to(device).float()
+            
+            # Create decoder input (match training script exactly)
+            dec_inp = torch.zeros_like(batch_y[:, -args.pred_len:, :]).float()
+            dec_inp = torch.cat([batch_y[:, :args.label_len, :], dec_inp], dim=1).float().to(device)
+            
+            outputs = model(batch_x, batch_x_mark, dec_inp, batch_y_mark)
+            
+            # Apply feature dimension slicing (match training script exactly)
+            f_dim = -1 if args.features == "MS" else 0
+            outputs = outputs[:, -args.pred_len:, f_dim:]
+            batch_y = batch_y[:, -args.pred_len:, f_dim:].to(device)
+            
+            debug_loss = criterion(outputs, batch_y)
+            print(f"      Single batch loss: {debug_loss.item():.6f}")
+            print(f"      Output range: [{outputs.min().item():.6f}, {outputs.max().item():.6f}]")
+            print(f"      Target range: [{batch_y.min().item():.6f}, {batch_y.max().item():.6f}]")
+            print(f"      Output mean: {outputs.mean().item():.6f}, Target mean: {batch_y.mean().item():.6f}")
+            break
+    
     loss, metrics, avg_inference_time = evaluate_model(model, test_loader, device, criterion, args)
     
     # Return results
@@ -379,6 +408,17 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     }
     
     print(f"    Loss: {loss:.6f}, MAE: {metrics['mae']:.6f}, Time: {avg_inference_time:.4f}s")
+    
+    # Additional debugging: Check if this is a pre-trained vs random comparison
+    if os.path.exists(model_path) and not args.no_pretrained:
+        print(f"    ✓ Using PRE-TRAINED model (prune_ratio: {prune_ratio:.1%})")
+    else:
+        print(f"    ✓ Using RANDOM initialization (prune_ratio: {prune_ratio:.1%})")
+    
+    # Debug: Check if model weights are actually different
+    current_input_weight_norm = model.input_embedding.weight.norm().item()
+    current_output_weight_norm = model.output_projection.weight.norm().item()
+    print(f"    Final weight norms - Input: {current_input_weight_norm:.6f}, Output: {current_output_weight_norm:.6f}")
     
     return results
 
@@ -714,4 +754,37 @@ if __name__ == "__main__":
     # Run grid search
     print("\nStarting grid search...")
     grid_search(args)
+    print("\nGrid search completed!")
+    
+    # Additional test: Compare random vs pre-trained for prune_ratio 0.0
+    print("\n" + "="*60)
+    print("ADDITIONAL TEST: Random vs Pre-trained Comparison")
+    print("="*60)
+    
+    # Test with random initialization
+    print("\nTesting with RANDOM initialization (prune_ratio: 0.0%)...")
+    args.no_pretrained = True
+    random_result = run_single_experiment(args, 0.0, 0)
+    
+    # Test with pre-trained model
+    print("\nTesting with PRE-TRAINED model (prune_ratio: 0.0%)...")
+    args.no_pretrained = False
+    pretrained_result = run_single_experiment(args, 0.0, 0)
+    
+    # Compare results
+    if random_result and pretrained_result:
+        print(f"\nCOMPARISON RESULTS:")
+        print(f"Random initialization:    Loss: {random_result['loss']:.6f}, MAE: {random_result['mae']:.6f}")
+        print(f"Pre-trained model:         Loss: {pretrained_result['loss']:.6f}, MAE: {pretrained_result['mae']:.6f}")
+        print(f"Performance difference:    {pretrained_result['loss']/random_result['loss']:.2f}x worse")
+        
+        # This should NEVER happen - investigate further
+        if pretrained_result['loss'] > random_result['loss'] * 1.5:
+            print(f"\n🚨 CRITICAL ISSUE: Pre-trained model performs significantly worse!")
+            print(f"   This suggests either:")
+            print(f"   1. The training process failed")
+            print(f"   2. The model wasn't saved correctly")
+            print(f"   3. There's a bug in the evaluation")
+            print(f"   4. The model was trained on different data")
+    
     print("\nGrid search completed!")
