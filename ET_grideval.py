@@ -159,8 +159,9 @@ def evaluate_model(model: nn.Module, loader: DataLoader, device: torch.device, c
             batch_x_mark = batch_x_mark.to(device).float()
             batch_y_mark = batch_y_mark.to(device).float()
             
-            # Create decoder input (similar to MambaTS)
-            dec_inp = torch.zeros_like(batch_y).float().to(device)
+            # Create decoder input (match training script exactly)
+            dec_inp = torch.zeros_like(batch_y[:, -args.pred_len:, :]).float()
+            dec_inp = torch.cat([batch_y[:, :args.label_len, :], dec_inp], dim=1).float().to(device)
             
             # Time the inference
             start_time = time.time()
@@ -170,19 +171,16 @@ def evaluate_model(model: nn.Module, loader: DataLoader, device: torch.device, c
             total_inference_time += inference_time
             batch_count += 1
             
-            # Extract only the prediction part from batch_y (remove label_len overlap)
-            # batch_y contains [label_len + pred_len], we only want the pred_len part
-            if batch_y.shape[1] > args.pred_len:
-                # Remove the label_len part, keep only pred_len
-                batch_y_pred = batch_y[:, -args.pred_len:, :]
-            else:
-                batch_y_pred = batch_y
+            # Apply feature dimension slicing (match training script exactly)
+            f_dim = -1 if args.features == "MS" else 0
+            outputs = outputs[:, -args.pred_len:, f_dim:]
+            batch_y = batch_y[:, -args.pred_len:, f_dim:].to(device)
             
-            loss = criterion(outputs, batch_y_pred)
+            loss = criterion(outputs, batch_y)
             total_loss += loss.item() * batch_x.size(0)
             
             all_preds.append(outputs.detach().cpu().numpy())
-            all_trues.append(batch_y_pred.detach().cpu().numpy())
+            all_trues.append(batch_y.detach().cpu().numpy())
     
     # Compute metrics (similar to MambaTS)
     preds = np.concatenate(all_preds, axis=0)
