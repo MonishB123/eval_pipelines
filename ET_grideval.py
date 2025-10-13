@@ -234,6 +234,17 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
         use_solar=args.use_solar,
     ).to(device)
     
+    # Debug: Check initial model parameters
+    print(f"    Initial model parameters:")
+    total_params = sum(p.numel() for p in model.parameters())
+    print(f"      Total parameters: {total_params:,}")
+    
+    # Check a few key parameters before loading
+    input_embedding_weight = model.input_embedding.weight.data.clone()
+    output_projection_weight = model.output_projection.weight.data.clone()
+    print(f"      Input embedding weight norm: {input_embedding_weight.norm().item():.6f}")
+    print(f"      Output projection weight norm: {output_projection_weight.norm().item():.6f}")
+    
     # Load pre-trained model if available (but don't overwrite pruning configuration)
     # Construct the correct model path based on training configuration
     setting_name = "{}_{}_{}_{}_ft{}_sl{}_ll{}_pl{}_dm{}_pr{}_{}".format(
@@ -271,6 +282,16 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
                         print(f"Missing keys: {missing_keys}")
                     if unexpected_keys:
                         print(f"Unexpected keys: {unexpected_keys}")
+                    
+                    # Debug: Check if weights actually changed
+                    new_input_embedding_weight = model.input_embedding.weight.data.clone()
+                    new_output_projection_weight = model.output_projection.weight.data.clone()
+                    input_weight_changed = not torch.allclose(input_embedding_weight, new_input_embedding_weight, atol=1e-6)
+                    output_weight_changed = not torch.allclose(output_projection_weight, new_output_projection_weight, atol=1e-6)
+                    print(f"      Input embedding weight changed: {input_weight_changed}")
+                    print(f"      Output projection weight changed: {output_weight_changed}")
+                    print(f"      New input embedding weight norm: {new_input_embedding_weight.norm().item():.6f}")
+                    print(f"      New output projection weight norm: {new_output_projection_weight.norm().item():.6f}")
             else:
                     # Direct state dict
                     print(f"Found direct state dict")
@@ -283,6 +304,16 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
                         print(f"Missing keys: {missing_keys}")
                     if unexpected_keys:
                         print(f"Unexpected keys: {unexpected_keys}")
+                    
+                    # Debug: Check if weights actually changed
+                    new_input_embedding_weight = model.input_embedding.weight.data.clone()
+                    new_output_projection_weight = model.output_projection.weight.data.clone()
+                    input_weight_changed = not torch.allclose(input_embedding_weight, new_input_embedding_weight, atol=1e-6)
+                    output_weight_changed = not torch.allclose(output_projection_weight, new_output_projection_weight, atol=1e-6)
+                    print(f"      Input embedding weight changed: {input_weight_changed}")
+                    print(f"      Output projection weight changed: {output_weight_changed}")
+                    print(f"      New input embedding weight norm: {new_input_embedding_weight.norm().item():.6f}")
+                    print(f"      New output projection weight norm: {new_output_projection_weight.norm().item():.6f}")
         except Exception as e:
             print(f"Warning: Could not load pre-trained model: {e}")
             print("Using randomly initialized model...")
@@ -304,6 +335,8 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     print(f"      GraphSSM d_state: {model.graph_ssm.d_state}")
     print(f"      GraphSSM d_conv: {model.graph_ssm.d_conv}")
     print(f"      GraphSSM expand: {model.graph_ssm.expand}")
+    print(f"      Model training mode: {model.training}")
+    print(f"      Model device: {next(model.parameters()).device}")
     
     # Evaluate model
     criterion = nn.MSELoss()
