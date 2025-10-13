@@ -101,6 +101,30 @@ class TimeSeriesForecaster(nn.Module):
         
         # Output projection to get predictions (per timestep)
         self.output_projection = nn.Linear(d_model, c_out)
+        
+        # Apply MambaTS-style initialization to match training
+        self._init_weights()
+
+    def _init_weights(self):
+        """Apply MambaTS-style weight initialization to match training"""
+        import math
+        
+        # Apply initialization to Linear layers
+        for module in self.modules():
+            if isinstance(module, nn.Linear):
+                if module.bias is not None:
+                    if not getattr(module.bias, "_no_reinit", False):
+                        nn.init.zeros_(module.bias)
+        
+        # Apply scaled initialization to output projection (like MambaTS)
+        # This matches the MambaTS _init_weights function
+        for name, p in self.named_parameters():
+            if name in ["output_projection.weight"]:
+                # Use kaiming initialization then scale down
+                nn.init.kaiming_uniform_(p, a=math.sqrt(5))
+                with torch.no_grad():
+                    # Scale by 1/sqrt(2) to match MambaTS scaling
+                    p /= math.sqrt(2)
 
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
         # x_enc: [B, seq_len, enc_in]
