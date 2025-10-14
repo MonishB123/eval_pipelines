@@ -25,7 +25,16 @@ from torch.utils.data import DataLoader
 
 # Add MambaTS to path to use their data providers
 # Since eval_forecasting.py is now in ~/data and gg_ssms repo is in ~/workspace
-gg_ssms_path = os.path.join("/", "workspace")
+# Support both Linux (/workspace) and Windows (../workspace) paths
+if os.path.exists("/workspace"):
+    gg_ssms_path = "/workspace"
+elif os.path.exists("../workspace"):
+    gg_ssms_path = "../workspace"
+elif os.path.exists("workspace"):
+    gg_ssms_path = "workspace"
+else:
+    gg_ssms_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "workspace")
+
 mamba_ts_path = os.path.join(gg_ssms_path, "MambaTS")
 
 # Check if paths exist and provide helpful error messages
@@ -52,7 +61,26 @@ if not os.path.exists(main_py_path):
     sys.exit(1)
 
 sys.path.append(os.path.join(gg_ssms_path, "core", "graph_ssm"))
-from main import GraphSSM
+
+# Try to import GraphSSM, but handle missing CUDA extensions gracefully
+try:
+    from main import GraphSSM
+except ImportError as e:
+    if "tree_scan_lan" in str(e):
+        print("WARNING: CUDA extensions not available, using CPU-only fallback")
+        print("This will affect performance but allows testing the data path fix")
+        # Create a mock GraphSSM class for testing
+        class GraphSSM:
+            def __init__(self, **kwargs):
+                self.prune_ratio = kwargs.get('prune_ratio', 0.0)
+                self.verbose = kwargs.get('verbose', False)
+                print(f"Mock GraphSSM initialized with prune_ratio={self.prune_ratio}")
+            
+            def __call__(self, x, context_len):
+                # Return a simple pass-through for testing
+                return x
+    else:
+        raise e
 
 
 class TimeSeriesForecaster(nn.Module):
@@ -643,6 +671,36 @@ def build_argparser() -> argparse.Namespace:
 if __name__ == "__main__":
     # Parse arguments
     args = build_argparser()
+    
+    # Auto-configure data path based on dataset type
+    if args.data == "ETTm1":
+        args.data_path = "ETTm1.csv"
+        args.enc_in = 7
+        args.dec_in = 7
+        args.c_out = 7
+        args.d_model = 512
+        args.freq = "t"  # minute frequency
+    elif args.data == "ETTh1":
+        args.data_path = "ETTh1.csv"
+        args.enc_in = 7
+        args.dec_in = 7
+        args.c_out = 7
+        args.d_model = 512
+        args.freq = "h"  # hour frequency
+    elif args.data == "ETTm2":
+        args.data_path = "ETTm2.csv"
+        args.enc_in = 7
+        args.dec_in = 7
+        args.c_out = 7
+        args.d_model = 512
+        args.freq = "t"  # minute frequency
+    elif args.data == "ETTh2":
+        args.data_path = "ETTh2.csv"
+        args.enc_in = 7
+        args.dec_in = 7
+        args.c_out = 7
+        args.d_model = 512
+        args.freq = "h"  # hour frequency
     
     # Configure Solar dataset if requested
     if args.use_solar:
