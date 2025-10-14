@@ -341,7 +341,7 @@ def grid_search(args: argparse.Namespace) -> None:
     
     # Define pruning ratios to test (as percentages)
     prune_ratios = [0.0, 0.15, 0.275, 0.4]  # 0%, 15%, 27.5%, 40%
-    num_runs = 10
+    num_runs = 1
     
     print(f"Testing pruning ratios: {[f'{r:.1%}' for r in prune_ratios]}")
     print(f"Number of runs per ratio: {num_runs}")
