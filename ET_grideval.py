@@ -155,8 +155,14 @@ class TimeSeriesForecaster(nn.Module):
                     p /= math.sqrt(2)
 
     def forward(self, x_enc, x_mark_enc, x_dec, x_mark_dec):
-        # x_enc: [B, seq_len, enc_in] - already normalized by MambaTS data provider
+        # x_enc: [B, seq_len, enc_in]
         b, seq_len, enc_in = x_enc.shape
+        
+        # Normalize (match training model exactly)
+        means = x_enc.mean(1, keepdim=True).detach()
+        x_enc = x_enc - means
+        stdev = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5).detach()
+        x_enc /= stdev
         
         # Embed input features: [B, seq_len, enc_in] -> [B, seq_len, d_model]
         embedded = self.input_embedding(x_enc)
@@ -180,7 +186,10 @@ class TimeSeriesForecaster(nn.Module):
         # Project to output: [B, pred_len, d_model] -> [B, pred_len, c_out]
         output = self.output_projection(processed)
         
-        # No denormalization needed - data is already globally normalized by MambaTS
+        # De-normalize (match training model exactly)
+        output = output * (stdev[:, [0], :].repeat(1, self.pred_len, 1))
+        output = output + (means[:, [0], :].repeat(1, self.pred_len, 1))
+        
         return output
 
 
@@ -204,6 +213,13 @@ def evaluate_model(model: nn.Module, loader: DataLoader, device: torch.device, c
             batch_x_mark = batch_x_mark.to(device).float()
             batch_y_mark = batch_y_mark.to(device).float()
             
+            # Debug: Check for NaN values in input data
+            if torch.isnan(batch_x).any() or torch.isnan(batch_y).any():
+                print(f"WARNING: NaN detected in input data!")
+                print(f"batch_x NaN count: {torch.isnan(batch_x).sum().item()}")
+                print(f"batch_y NaN count: {torch.isnan(batch_y).sum().item()}")
+                print(f"batch_x shape: {batch_x.shape}, batch_y shape: {batch_y.shape}")
+            
             # Create decoder input (excluded from timing)
             dec_inp = torch.zeros_like(batch_y[:, -args.pred_len:, :]).float()
             dec_inp = torch.cat([batch_y[:, :args.label_len, :], dec_inp], dim=1).float().to(device)
@@ -215,6 +231,13 @@ def evaluate_model(model: nn.Module, loader: DataLoader, device: torch.device, c
             # Time ONLY the model inference
             start_time = time.time()
             outputs = model(batch_x, batch_x_mark, dec_inp, batch_y_mark)
+            
+            # Debug: Check for NaN values in outputs
+            if torch.isnan(outputs).any():
+                print(f"WARNING: NaN detected in model outputs!")
+                print(f"Output shape: {outputs.shape}")
+                print(f"Output min/max: {outputs.min().item():.6f}/{outputs.max().item():.6f}")
+                print(f"NaN count: {torch.isnan(outputs).sum().item()}")
             
             # Synchronize GPU after inference (if using CUDA)
             if device.type == 'cuda':
