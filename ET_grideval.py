@@ -347,7 +347,7 @@ def grid_search(args: argparse.Namespace) -> None:
     
     # Define pruning ratios to test (as percentages)
     prune_ratios = [0.0, 0.15, 0.275, 0.4]  # 0%, 15%, 27.5%, 40%
-    num_runs = 1
+    num_runs = 3
     
     print(f"Testing pruning ratios: {[f'{r:.1%}' for r in prune_ratios]}")
     print(f"Number of runs per ratio: {num_runs}")
@@ -655,7 +655,7 @@ if __name__ == "__main__":
         args.c_out = 137
         args.seq_len = 96
         args.label_len = 48
-        args.pred_len = 96
+        # Note: pred_len is preserved from command line argument
         args.features = "M"
         args.d_model = 32
         print(f"Solar dataset: {args.root_path}/{args.data_path}")
