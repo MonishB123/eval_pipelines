@@ -164,14 +164,36 @@ class TimeSeriesForecaster(nn.Module):
         stdev = torch.sqrt(torch.var(x_enc, dim=1, keepdim=True, unbiased=False) + 1e-5).detach()
         x_enc /= stdev
         
+        # Debug: Check for NaN after normalization
+        if torch.isnan(x_enc).any():
+            print(f"WARNING: NaN detected after normalization!")
+            print(f"x_enc shape: {x_enc.shape}")
+            print(f"means shape: {means.shape}, stdev shape: {stdev.shape}")
+            print(f"means min/max: {means.min().item():.6f}/{means.max().item():.6f}")
+            print(f"stdev min/max: {stdev.min().item():.6f}/{stdev.max().item():.6f}")
+            print(f"NaN count in x_enc: {torch.isnan(x_enc).sum().item()}")
+        
         # Embed input features: [B, seq_len, enc_in] -> [B, seq_len, d_model]
         embedded = self.input_embedding(x_enc)
+        
+        # Debug: Check for NaN after embedding
+        if torch.isnan(embedded).any():
+            print(f"WARNING: NaN detected after embedding!")
+            print(f"embedded shape: {embedded.shape}")
+            print(f"NaN count in embedded: {torch.isnan(embedded).sum().item()}")
         
         # Pass through GraphSSM following the pattern from main.py
         # The main.py example shows: output = model(x, context_len)
         # where x is [batch_size, seq_len, d_model] and context_len is an integer
         context_len = min(seq_len, 4)  # Use a reasonable context length like in main.py example
         processed = self.graph_ssm(embedded, context_len)
+        
+        # Debug: Check for NaN after GraphSSM
+        if torch.isnan(processed).any():
+            print(f"WARNING: NaN detected after GraphSSM!")
+            print(f"processed shape: {processed.shape}")
+            print(f"NaN count in processed: {torch.isnan(processed).sum().item()}")
+            print(f"context_len: {context_len}")
         
         # Take only the last pred_len timesteps for prediction
         # This ensures we predict the future, not the past
@@ -183,12 +205,32 @@ class TimeSeriesForecaster(nn.Module):
             last_timestep = processed[:, -1:, :].repeat(1, self.pred_len, 1)
             processed = last_timestep
         
+        # Debug: Check for NaN after sequence slicing
+        if torch.isnan(processed).any():
+            print(f"WARNING: NaN detected after sequence slicing!")
+            print(f"processed shape after slicing: {processed.shape}")
+            print(f"NaN count: {torch.isnan(processed).sum().item()}")
+        
         # Project to output: [B, pred_len, d_model] -> [B, pred_len, c_out]
         output = self.output_projection(processed)
+        
+        # Debug: Check for NaN after output projection
+        if torch.isnan(output).any():
+            print(f"WARNING: NaN detected after output projection!")
+            print(f"output shape: {output.shape}")
+            print(f"NaN count: {torch.isnan(output).sum().item()}")
         
         # De-normalize (match training model exactly)
         output = output * (stdev[:, [0], :].repeat(1, self.pred_len, 1))
         output = output + (means[:, [0], :].repeat(1, self.pred_len, 1))
+        
+        # Debug: Check for NaN after denormalization
+        if torch.isnan(output).any():
+            print(f"WARNING: NaN detected after denormalization!")
+            print(f"output shape: {output.shape}")
+            print(f"NaN count: {torch.isnan(output).sum().item()}")
+            print(f"stdev[:, [0], :] shape: {stdev[:, [0], :].shape}")
+            print(f"means[:, [0], :] shape: {means[:, [0], :].shape}")
         
         return output
 
@@ -346,6 +388,17 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
                     model.load_state_dict(state_dict, strict=False)
                     print(f"Loaded pre-trained model weights successfully")
                     print(f"Note: Model was trained without pruning, but applying {prune_ratio:.1%} pruning during inference")
+                    
+                    # Debug: Check for NaN in loaded weights
+                    nan_count = 0
+                    for name, param in model.named_parameters():
+                        if torch.isnan(param).any():
+                            nan_count += torch.isnan(param).sum().item()
+                            print(f"WARNING: NaN detected in parameter {name}")
+                    if nan_count > 0:
+                        print(f"Total NaN count in model parameters: {nan_count}")
+                    else:
+                        print("No NaN detected in model parameters")
             else:
                     # Direct state dict
                     missing_keys, unexpected_keys = model.load_state_dict(checkpoint, strict=False)
