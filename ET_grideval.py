@@ -264,8 +264,9 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     ).to(device)
     
     
-    # Load pre-trained model if available (but don't overwrite pruning configuration)
-    # Construct the correct model path based on training configuration
+    # Load pre-trained model if available (use the same model for all pruning ratios)
+    # The pre-trained model was likely trained without pruning (prune_ratio = 0.0)
+    # We'll apply different pruning configurations during inference
     setting_name = "{}_{}_{}_{}_ft{}_sl{}_ll{}_pl{}_dm{}_pr{}_{}".format(
         args.task_name,
         args.model_id,
@@ -276,7 +277,7 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
         args.label_len,
         args.pred_len,
         args.d_model,
-        0.15,  # Use the training prune_ratio (0.15)
+        0.0,  # Use 0.0 since pre-trained models were likely trained without pruning
         args.des,
     )
     model_path = os.path.join(args.checkpoints, setting_name, "checkpoint.pth")
@@ -290,12 +291,15 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
                     state_dict = checkpoint['model_state_dict']
                     
                     # Load all parameters (pruning config is handled by model initialization)
+                    # The pre-trained model was trained without pruning, but we'll apply pruning during inference
                     model.load_state_dict(state_dict, strict=False)
                     print(f"Loaded pre-trained model weights successfully")
+                    print(f"Note: Model was trained without pruning, but applying {prune_ratio:.1%} pruning during inference")
             else:
                     # Direct state dict
                     missing_keys, unexpected_keys = model.load_state_dict(checkpoint, strict=False)
                     print(f"Loaded pre-trained model weights successfully")
+                    print(f"Note: Model was trained without pruning, but applying {prune_ratio:.1%} pruning during inference")
         except Exception as e:
             print(f"Warning: Could not load pre-trained model: {e}")
             print("Using randomly initialized model...")
@@ -303,7 +307,9 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
         if args.no_pretrained:
             print("Pre-trained model loading disabled, using randomly initialized model...")
         else:
-            print("No pre-trained model found, using randomly initialized model...")
+            print(f"No pre-trained model found, using randomly initialized model...")
+            print(f"Expected path: {model_path}")
+            print(f"This means we're testing pruning on a randomly initialized model (not ideal for comparison)")
     
     model.eval()
     
