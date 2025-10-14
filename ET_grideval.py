@@ -549,7 +549,7 @@ def build_argparser() -> argparse.Namespace:
     # Basic config (MambaTS style)
     parser.add_argument("--task_name", type=str, default="long_term_forecast", help="task name")
     parser.add_argument("--is_training", type=int, default=1, help="status")
-    parser.add_argument("--model_id", type=str, default="grid_search", help="model id")
+    parser.add_argument("--model_id", type=str, default="GraphSSM", help="model id")
     parser.add_argument("--model", type=str, default="GraphSSM", help="model name")
     parser.add_argument("--seed", type=int, default=3047, help="random seed")
     
@@ -597,7 +597,7 @@ def build_argparser() -> argparse.Namespace:
     parser.add_argument("--batch_size", type=int, default=32, help="batch size of train input data")
     parser.add_argument("--patience", type=int, default=3, help="early stopping patience")
     parser.add_argument("--learning_rate", type=float, default=0.0001, help="optimizer learning rate")
-    parser.add_argument("--des", type=str, default="grid_search", help="exp description")
+    parser.add_argument("--des", type=str, default="GraphSSM_Exp", help="exp description")
     parser.add_argument("--loss", type=str, default="MSE", help="loss function")
     parser.add_argument("--lradj", type=str, default="type1", help="adjust learning rate")
     parser.add_argument("--use_amp", action="store_true", help="use automatic mixed precision training", default=False)
