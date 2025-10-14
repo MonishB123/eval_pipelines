@@ -260,14 +260,14 @@ def evaluate_model(model: nn.Module, loader: DataLoader, device: torch.device, c
     return total_loss / max(len(loader.dataset), 1), metrics, avg_inference_time, throughput_samples_per_sec
 
 
-def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: int) -> Dict[str, float]:
+def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: int, global_run_counter: int) -> Dict[str, float]:
     """Run a single experiment with given pruning ratio"""
     print(f"  Run {run_id + 1}/10 - Pruning ratio: {prune_ratio:.1%}")
     
-    # Set seed for reproducibility (different seed for each pruning ratio and run)
-    # Use prune_ratio as a multiplier to ensure different pruning ratios get different seed sequences
-    seed_offset = int(prune_ratio * 10000) + run_id
-    set_seed(args.seed + seed_offset)
+    # Set seed for reproducibility - always increment from base seed
+    # This ensures each run gets a unique, deterministic seed
+    current_seed = args.seed + global_run_counter
+    set_seed(current_seed)
     device = torch.device("cuda" if torch.cuda.is_available() and not args.cpu else "cpu")
     
     # Load test data
@@ -352,6 +352,7 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     results = {
         'prune_ratio': prune_ratio,
         'run_id': run_id,
+        'seed': current_seed,
         'loss': loss,
         'mae': metrics['mae'],
         'mse': metrics['mse'],
@@ -384,6 +385,7 @@ def grid_search(args: argparse.Namespace) -> None:
     
     # Store all results
     all_results = []
+    global_run_counter = 0  # Track global run counter for seed generation
     
     # Run grid search
     for i, prune_ratio in enumerate(prune_ratios):
@@ -393,10 +395,11 @@ def grid_search(args: argparse.Namespace) -> None:
         ratio_results = []
         
         for run_id in range(num_runs):
-            result = run_single_experiment(args, prune_ratio, run_id)
+            result = run_single_experiment(args, prune_ratio, run_id, global_run_counter)
             if result is not None:
                 ratio_results.append(result)
                 all_results.append(result)
+            global_run_counter += 1  # Increment global counter for next run
         
         # Print summary for this ratio
         if ratio_results:
@@ -479,6 +482,7 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
     # Prepare data for saving
     prune_ratios = []
     run_ids = []
+    seeds = []
     losses = []
     maes = []
     mses = []
@@ -490,6 +494,7 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
     for result in all_results:
         prune_ratios.append(result['prune_ratio'])
         run_ids.append(result['run_id'])
+        seeds.append(result['seed'])
         losses.append(result['loss'])
         maes.append(result['mae'])
         mses.append(result['mse'])
@@ -536,6 +541,7 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
         # Individual run results
         prune_ratios=np.array(prune_ratios),
         run_ids=np.array(run_ids),
+        seeds=np.array(seeds),
         losses=np.array(losses),
         maes=np.array(maes),
         mses=np.array(mses),
@@ -564,6 +570,7 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
         d_state=args.d_state,
         d_conv=args.d_conv,
         expand=args.expand,
+        base_seed=args.seed,
         timestamp=timestamp
     )
     
