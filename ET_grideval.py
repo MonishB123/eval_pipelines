@@ -156,8 +156,8 @@ class TimeSeriesForecaster(nn.Module):
         return output
 
 
-def evaluate_model(model: nn.Module, loader: DataLoader, device: torch.device, criterion, args) -> Tuple[float, dict, float]:
-    """Evaluate model and return loss, metrics, and inference time"""
+def evaluate_model(model: nn.Module, loader: DataLoader, device: torch.device, criterion, args) -> Tuple[float, dict, float, float]:
+    """Evaluate model and return loss, metrics, inference time, and throughput"""
     model.eval()
     total_loss = 0.0
     all_preds = []
@@ -165,25 +165,37 @@ def evaluate_model(model: nn.Module, loader: DataLoader, device: torch.device, c
     
     # Timing variables
     total_inference_time = 0.0
+    total_samples = 0
     batch_count = 0
     
     with torch.no_grad():
         for batch_x, batch_y, batch_x_mark, batch_y_mark in loader:
+            # Preprocess data (excluded from timing)
             batch_x = batch_x.to(device).float()
             batch_y = batch_y.to(device).float()
             batch_x_mark = batch_x_mark.to(device).float()
             batch_y_mark = batch_y_mark.to(device).float()
             
-            # Create decoder input (match training script exactly)
+            # Create decoder input (excluded from timing)
             dec_inp = torch.zeros_like(batch_y[:, -args.pred_len:, :]).float()
             dec_inp = torch.cat([batch_y[:, :args.label_len, :], dec_inp], dim=1).float().to(device)
             
-            # Time the inference
+            # Synchronize GPU before timing (if using CUDA)
+            if device.type == 'cuda':
+                torch.cuda.synchronize()
+            
+            # Time ONLY the model inference
             start_time = time.time()
             outputs = model(batch_x, batch_x_mark, dec_inp, batch_y_mark)
+            
+            # Synchronize GPU after inference (if using CUDA)
+            if device.type == 'cuda':
+                torch.cuda.synchronize()
+            
             inference_time = time.time() - start_time
             
             total_inference_time += inference_time
+            total_samples += batch_x.size(0)  # Count samples processed
             batch_count += 1
             
             # Apply feature dimension slicing (match training script exactly)
@@ -213,9 +225,11 @@ def evaluate_model(model: nn.Module, loader: DataLoader, device: torch.device, c
         'mape': mape,
     }
     
+    # Calculate timing metrics
     avg_inference_time = total_inference_time / max(batch_count, 1)
+    throughput_samples_per_sec = total_samples / max(total_inference_time, 1e-8)
     
-    return total_loss / max(len(loader.dataset), 1), metrics, avg_inference_time
+    return total_loss / max(len(loader.dataset), 1), metrics, avg_inference_time, throughput_samples_per_sec
 
 
 def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: int) -> Dict[str, float]:
@@ -298,7 +312,7 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     criterion = nn.MSELoss()
     
     
-    loss, metrics, avg_inference_time = evaluate_model(model, test_loader, device, criterion, args)
+    loss, metrics, avg_inference_time, throughput = evaluate_model(model, test_loader, device, criterion, args)
     
     # Return results
     results = {
@@ -310,9 +324,10 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
         'rmse': metrics['rmse'],
         'mape': metrics['mape'],
         'avg_inference_time': avg_inference_time,
+        'throughput_samples_per_sec': throughput,
     }
     
-    print(f"    Loss: {loss:.6f}, MAE: {metrics['mae']:.6f}, Time: {avg_inference_time:.4f}s")
+    print(f"    Loss: {loss:.6f}, MAE: {metrics['mae']:.6f}, Time: {avg_inference_time:.4f}s, Throughput: {throughput:.2f} samples/s")
     
     
     return results
@@ -354,14 +369,17 @@ def grid_search(args: argparse.Namespace) -> None:
             avg_loss = np.mean([r['loss'] for r in ratio_results])
             avg_mae = np.mean([r['mae'] for r in ratio_results])
             avg_time = np.mean([r['avg_inference_time'] for r in ratio_results])
+            avg_throughput = np.mean([r['throughput_samples_per_sec'] for r in ratio_results])
             std_loss = np.std([r['loss'] for r in ratio_results])
             std_mae = np.std([r['mae'] for r in ratio_results])
             std_time = np.std([r['avg_inference_time'] for r in ratio_results])
+            std_throughput = np.std([r['throughput_samples_per_sec'] for r in ratio_results])
             
             print(f"\nSummary for {prune_ratio:.1%} pruning:")
             print(f"  Avg Loss: {avg_loss:.6f} ± {std_loss:.6f}")
             print(f"  Avg MAE:  {avg_mae:.6f} ± {std_mae:.6f}")
             print(f"  Avg Time: {avg_time:.4f}s ± {std_time:.4f}s")
+            print(f"  Avg Throughput: {avg_throughput:.2f} ± {std_throughput:.2f} samples/s")
     
     # Calculate overall statistics
     print("\n" + "=" * 60)
@@ -395,12 +413,14 @@ def grid_search(args: argparse.Namespace) -> None:
                 'std_mape': np.std([r['mape'] for r in ratio_results]),
                 'avg_inference_time': np.mean([r['avg_inference_time'] for r in ratio_results]),
                 'std_inference_time': np.std([r['avg_inference_time'] for r in ratio_results]),
+                'avg_throughput': np.mean([r['throughput_samples_per_sec'] for r in ratio_results]),
+                'std_throughput': np.std([r['throughput_samples_per_sec'] for r in ratio_results]),
                 'num_runs': len(ratio_results)
             }
     
     # Print summary table
-    print(f"{'Pruning Ratio':<15} {'Loss (MSE)':<20} {'MAE':<20} {'Time (s)':<15} {'Runs':<8}")
-    print("-" * 80)
+    print(f"{'Pruning Ratio':<15} {'Loss (MSE)':<20} {'MAE':<20} {'Time (s)':<15} {'Throughput (s/s)':<20} {'Runs':<8}")
+    print("-" * 100)
     
     for ratio in prune_ratios:
         if ratio in summary_results:
@@ -409,6 +429,7 @@ def grid_search(args: argparse.Namespace) -> None:
                   f"{sr['avg_loss']:.6f}±{sr['std_loss']:.6f} "
                   f"{sr['avg_mae']:.6f}±{sr['std_mae']:.6f} "
                   f"{sr['avg_inference_time']:.4f}±{sr['std_inference_time']:.4f} "
+                  f"{sr['avg_throughput']:.2f}±{sr['std_throughput']:.2f} "
                   f"{sr['num_runs']:<8}")
     
     # Save results to npz file
@@ -430,6 +451,7 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
     rmses = []
     mapes = []
     inference_times = []
+    throughputs = []
     
     for result in all_results:
         prune_ratios.append(result['prune_ratio'])
@@ -440,6 +462,7 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
         rmses.append(result['rmse'])
         mapes.append(result['mape'])
         inference_times.append(result['avg_inference_time'])
+        throughputs.append(result['throughput_samples_per_sec'])
     
     # Summary statistics
     summary_prune_ratios = []
@@ -449,6 +472,8 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
     summary_std_maes = []
     summary_avg_times = []
     summary_std_times = []
+    summary_avg_throughputs = []
+    summary_std_throughputs = []
     summary_num_runs = []
     
     for ratio, stats in summary_results.items():
@@ -459,6 +484,8 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
         summary_std_maes.append(stats['std_mae'])
         summary_avg_times.append(stats['avg_inference_time'])
         summary_std_times.append(stats['std_inference_time'])
+        summary_avg_throughputs.append(stats['avg_throughput'])
+        summary_std_throughputs.append(stats['std_throughput'])
         summary_num_runs.append(stats['num_runs'])
     
     # Create filename with timestamp
@@ -481,6 +508,7 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
         rmses=np.array(rmses),
         mapes=np.array(mapes),
         inference_times=np.array(inference_times),
+        throughputs=np.array(throughputs),
         
         # Summary statistics
         summary_prune_ratios=np.array(summary_prune_ratios),
@@ -490,6 +518,8 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
         summary_std_maes=np.array(summary_std_maes),
         summary_avg_times=np.array(summary_avg_times),
         summary_std_times=np.array(summary_std_times),
+        summary_avg_throughputs=np.array(summary_avg_throughputs),
+        summary_std_throughputs=np.array(summary_std_throughputs),
         summary_num_runs=np.array(summary_num_runs),
         
         # Metadata
