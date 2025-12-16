@@ -95,6 +95,7 @@ class TimeSeriesForecaster(nn.Module):
         d_conv: int = 4,
         expand: int = 2,
         prune_ratio: float = 0.15,  # ADDED: pruning ratio parameter
+        pruning_mode: str = 'ordered',  # ADDED: pruning mode ('ordered' for similarity-based, 'unordered' for random)
         use_solar: bool = False,  # ADDED: Solar dataset flag
     ) -> None:
         super().__init__()
@@ -108,7 +109,7 @@ class TimeSeriesForecaster(nn.Module):
         self.input_embedding = nn.Linear(enc_in, d_model)
         
         # Core GraphSSM from main.py - using the same initialization pattern as main.py
-        # MODIFIED: Added prune_ratio parameter
+        # MODIFIED: Added prune_ratio and pruning_mode parameters
         self.graph_ssm = GraphSSM(
             d_model=d_model, 
             d_state=d_state, 
@@ -124,6 +125,7 @@ class TimeSeriesForecaster(nn.Module):
             bias=False,
             use_fast_path=True,
             prune_ratio=prune_ratio,  # ADDED: pruning ratio
+            pruning_mode=pruning_mode,  # ADDED: pruning mode ('ordered' or 'unordered')
             verbose=False  # ADDED: verbose flag
         )
         
@@ -325,9 +327,9 @@ def evaluate_model(model: nn.Module, loader: DataLoader, device: torch.device, c
     return total_loss / max(len(loader.dataset), 1), metrics, avg_inference_time, throughput_samples_per_sec
 
 
-def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: int, global_run_counter: int) -> Dict[str, float]:
-    """Run a single experiment with given pruning ratio"""
-    print(f"  Run {run_id + 1}/10 - Pruning ratio: {prune_ratio:.1%}")
+def run_single_experiment(args: argparse.Namespace, prune_ratio: float, pruning_mode: str, run_id: int, global_run_counter: int) -> Dict[str, float]:
+    """Run a single experiment with given pruning ratio and mode"""
+    print(f"  Run {run_id + 1}/10 - Pruning ratio: {prune_ratio:.1%}, Mode: {pruning_mode}")
     
     # Set seed for reproducibility - always increment from base seed
     # This ensures each run gets a unique, deterministic seed
@@ -342,7 +344,7 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
         print(f"Error loading test data: {e}")
         return None
     
-    # Create model with specific pruning ratio
+    # Create model with specific pruning ratio and mode
     model = TimeSeriesForecaster(
         enc_in=args.enc_in,
         c_out=args.c_out,
@@ -353,6 +355,7 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
         d_conv=args.d_conv,
         expand=args.expand,
         prune_ratio=prune_ratio,
+        pruning_mode=pruning_mode,
         use_solar=args.use_solar,
     ).to(device)
     
@@ -427,6 +430,7 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
     # Return results
     results = {
         'prune_ratio': prune_ratio,
+        'pruning_mode': pruning_mode,
         'run_id': run_id,
         'seed': current_seed,
         'loss': loss,
@@ -445,105 +449,116 @@ def run_single_experiment(args: argparse.Namespace, prune_ratio: float, run_id: 
 
 
 def grid_search(args: argparse.Namespace) -> None:
-    """Run grid search over different pruning ratios"""
+    """Run grid search over different pruning ratios and modes"""
     print("=" * 60)
     print("GraphSSM Pruning Ratio Grid Search")
     print("=" * 60)
     
     # Define pruning ratios to test (as percentages)
     prune_ratios = [0.0, 0.15, 0.275, 0.4]  # 0%, 15%, 27.5%, 40%
+    # Define pruning modes to test
+    pruning_modes = ['ordered', 'unordered'] if args.test_both_modes else [args.pruning_mode]
     num_runs = 3
     
     print(f"Testing pruning ratios: {[f'{r:.1%}' for r in prune_ratios]}")
-    print(f"Number of runs per ratio: {num_runs}")
-    print(f"Total experiments: {len(prune_ratios) * num_runs}")
+    print(f"Testing pruning modes: {pruning_modes}")
+    print(f"Number of runs per configuration: {num_runs}")
+    print(f"Total experiments: {len(prune_ratios) * len(pruning_modes) * num_runs}")
     print("=" * 60)
     
     # Store all results
     all_results = []
     global_run_counter = 0  # Track global run counter for seed generation
     
-    # Run grid search
+    # Run grid search over both ratios and modes
     for i, prune_ratio in enumerate(prune_ratios):
-        print(f"\nPruning Ratio {i+1}/{len(prune_ratios)}: {prune_ratio:.1%}")
-        print("-" * 40)
-        
-        ratio_results = []
-        
-        for run_id in range(num_runs):
-            result = run_single_experiment(args, prune_ratio, run_id, global_run_counter)
-            if result is not None:
-                ratio_results.append(result)
-                all_results.append(result)
-            global_run_counter += 1  # Increment global counter for next run
-        
-        # Print summary for this ratio
-        if ratio_results:
-            avg_loss = np.mean([r['loss'] for r in ratio_results])
-            avg_mae = np.mean([r['mae'] for r in ratio_results])
-            avg_time = np.mean([r['avg_inference_time'] for r in ratio_results])
-            avg_throughput = np.mean([r['throughput_samples_per_sec'] for r in ratio_results])
-            std_loss = np.std([r['loss'] for r in ratio_results])
-            std_mae = np.std([r['mae'] for r in ratio_results])
-            std_time = np.std([r['avg_inference_time'] for r in ratio_results])
-            std_throughput = np.std([r['throughput_samples_per_sec'] for r in ratio_results])
+        for pruning_mode in pruning_modes:
+            print(f"\nPruning Ratio {i+1}/{len(prune_ratios)}: {prune_ratio:.1%}, Mode: {pruning_mode}")
+            print("-" * 40)
             
-            print(f"\nSummary for {prune_ratio:.1%} pruning:")
-            print(f"  Avg Loss: {avg_loss:.6f} ± {std_loss:.6f}")
-            print(f"  Avg MAE:  {avg_mae:.6f} ± {std_mae:.6f}")
-            print(f"  Avg Time: {avg_time:.4f}s ± {std_time:.4f}s")
-            print(f"  Avg Throughput: {avg_throughput:.2f} ± {std_throughput:.2f} samples/s")
+            ratio_results = []
+            
+            for run_id in range(num_runs):
+                result = run_single_experiment(args, prune_ratio, pruning_mode, run_id, global_run_counter)
+                if result is not None:
+                    ratio_results.append(result)
+                    all_results.append(result)
+                global_run_counter += 1  # Increment global counter for next run
+            
+            # Print summary for this ratio and mode
+            if ratio_results:
+                avg_loss = np.mean([r['loss'] for r in ratio_results])
+                avg_mae = np.mean([r['mae'] for r in ratio_results])
+                avg_time = np.mean([r['avg_inference_time'] for r in ratio_results])
+                avg_throughput = np.mean([r['throughput_samples_per_sec'] for r in ratio_results])
+                std_loss = np.std([r['loss'] for r in ratio_results])
+                std_mae = np.std([r['mae'] for r in ratio_results])
+                std_time = np.std([r['avg_inference_time'] for r in ratio_results])
+                std_throughput = np.std([r['throughput_samples_per_sec'] for r in ratio_results])
+                
+                print(f"\nSummary for {prune_ratio:.1%} pruning ({pruning_mode} mode):")
+                print(f"  Avg Loss: {avg_loss:.6f} ± {std_loss:.6f}")
+                print(f"  Avg MAE:  {avg_mae:.6f} ± {std_mae:.6f}")
+                print(f"  Avg Time: {avg_time:.4f}s ± {std_time:.4f}s")
+                print(f"  Avg Throughput: {avg_throughput:.2f} ± {std_throughput:.2f} samples/s")
     
     # Calculate overall statistics
     print("\n" + "=" * 60)
     print("OVERALL GRID SEARCH RESULTS")
     print("=" * 60)
     
-    # Group results by pruning ratio
-    results_by_ratio = {}
+    # Group results by pruning ratio and mode
+    results_by_config = {}
     for result in all_results:
-        ratio = result['prune_ratio']
-        if ratio not in results_by_ratio:
-            results_by_ratio[ratio] = []
-        results_by_ratio[ratio].append(result)
+        config_key = (result['prune_ratio'], result['pruning_mode'])
+        if config_key not in results_by_config:
+            results_by_config[config_key] = []
+        results_by_config[config_key].append(result)
     
-    # Calculate averages for each ratio
+    # Calculate averages for each configuration
     summary_results = {}
     for ratio in prune_ratios:
-        if ratio in results_by_ratio:
-            ratio_results = results_by_ratio[ratio]
-            
-            summary_results[ratio] = {
-                'avg_loss': np.mean([r['loss'] for r in ratio_results]),
-                'std_loss': np.std([r['loss'] for r in ratio_results]),
-                'avg_mae': np.mean([r['mae'] for r in ratio_results]),
-                'std_mae': np.std([r['mae'] for r in ratio_results]),
-                'avg_mse': np.mean([r['mse'] for r in ratio_results]),
-                'std_mse': np.std([r['mse'] for r in ratio_results]),
-                'avg_rmse': np.mean([r['rmse'] for r in ratio_results]),
-                'std_rmse': np.std([r['rmse'] for r in ratio_results]),
-                'avg_mape': np.mean([r['mape'] for r in ratio_results]),
-                'std_mape': np.std([r['mape'] for r in ratio_results]),
-                'avg_inference_time': np.mean([r['avg_inference_time'] for r in ratio_results]),
-                'std_inference_time': np.std([r['avg_inference_time'] for r in ratio_results]),
-                'avg_throughput': np.mean([r['throughput_samples_per_sec'] for r in ratio_results]),
-                'std_throughput': np.std([r['throughput_samples_per_sec'] for r in ratio_results]),
-                'num_runs': len(ratio_results)
-            }
+        for mode in pruning_modes:
+            config_key = (ratio, mode)
+            if config_key in results_by_config:
+                config_results = results_by_config[config_key]
+                
+                summary_results[config_key] = {
+                    'prune_ratio': ratio,
+                    'pruning_mode': mode,
+                    'avg_loss': np.mean([r['loss'] for r in config_results]),
+                    'std_loss': np.std([r['loss'] for r in config_results]),
+                    'avg_mae': np.mean([r['mae'] for r in config_results]),
+                    'std_mae': np.std([r['mae'] for r in config_results]),
+                    'avg_mse': np.mean([r['mse'] for r in config_results]),
+                    'std_mse': np.std([r['mse'] for r in config_results]),
+                    'avg_rmse': np.mean([r['rmse'] for r in config_results]),
+                    'std_rmse': np.std([r['rmse'] for r in config_results]),
+                    'avg_mape': np.mean([r['mape'] for r in config_results]),
+                    'std_mape': np.std([r['mape'] for r in config_results]),
+                    'avg_inference_time': np.mean([r['avg_inference_time'] for r in config_results]),
+                    'std_inference_time': np.std([r['avg_inference_time'] for r in config_results]),
+                    'avg_throughput': np.mean([r['throughput_samples_per_sec'] for r in config_results]),
+                    'std_throughput': np.std([r['throughput_samples_per_sec'] for r in config_results]),
+                    'num_runs': len(config_results)
+                }
     
     # Print summary table
-    print(f"{'Pruning Ratio':<15} {'Loss (MSE)':<20} {'MAE':<20} {'Time (s)':<15} {'Throughput (s/s)':<20} {'Runs':<8}")
-    print("-" * 100)
+    print(f"{'Pruning Ratio':<15} {'Mode':<12} {'Loss (MSE)':<20} {'MAE':<20} {'Time (s)':<15} {'Throughput (s/s)':<20} {'Runs':<8}")
+    print("-" * 110)
     
     for ratio in prune_ratios:
-        if ratio in summary_results:
-            sr = summary_results[ratio]
-            print(f"{ratio:<15.1%} "
-                  f"{sr['avg_loss']:.6f}±{sr['std_loss']:.6f} "
-                  f"{sr['avg_mae']:.6f}±{sr['std_mae']:.6f} "
-                  f"{sr['avg_inference_time']:.4f}±{sr['std_inference_time']:.4f} "
-                  f"{sr['avg_throughput']:.2f}±{sr['std_throughput']:.2f} "
-                  f"{sr['num_runs']:<8}")
+        for mode in pruning_modes:
+            config_key = (ratio, mode)
+            if config_key in summary_results:
+                sr = summary_results[config_key]
+                print(f"{ratio:<15.1%} "
+                      f"{mode:<12} "
+                      f"{sr['avg_loss']:.6f}±{sr['std_loss']:.6f} "
+                      f"{sr['avg_mae']:.6f}±{sr['std_mae']:.6f} "
+                      f"{sr['avg_inference_time']:.4f}±{sr['std_inference_time']:.4f} "
+                      f"{sr['avg_throughput']:.2f}±{sr['std_throughput']:.2f} "
+                      f"{sr['num_runs']:<8}")
     
     # Save results to npz file
     save_results_to_npz(all_results, summary_results, args)
@@ -557,6 +572,7 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
     
     # Prepare data for saving
     prune_ratios = []
+    pruning_modes_list = []
     run_ids = []
     seeds = []
     losses = []
@@ -569,6 +585,7 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
     
     for result in all_results:
         prune_ratios.append(result['prune_ratio'])
+        pruning_modes_list.append(result['pruning_mode'])
         run_ids.append(result['run_id'])
         seeds.append(result['seed'])
         losses.append(result['loss'])
@@ -581,6 +598,7 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
     
     # Summary statistics
     summary_prune_ratios = []
+    summary_pruning_modes = []
     summary_avg_losses = []
     summary_std_losses = []
     summary_avg_maes = []
@@ -591,8 +609,9 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
     summary_std_throughputs = []
     summary_num_runs = []
     
-    for ratio, stats in summary_results.items():
-        summary_prune_ratios.append(ratio)
+    for config_key, stats in summary_results.items():
+        summary_prune_ratios.append(stats['prune_ratio'])
+        summary_pruning_modes.append(stats['pruning_mode'])
         summary_avg_losses.append(stats['avg_loss'])
         summary_std_losses.append(stats['std_loss'])
         summary_avg_maes.append(stats['avg_mae'])
@@ -616,6 +635,7 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
         filepath,
         # Individual run results
         prune_ratios=np.array(prune_ratios),
+        pruning_modes=np.array(pruning_modes_list),
         run_ids=np.array(run_ids),
         seeds=np.array(seeds),
         losses=np.array(losses),
@@ -628,6 +648,7 @@ def save_results_to_npz(all_results: List[Dict], summary_results: Dict, args: ar
         
         # Summary statistics
         summary_prune_ratios=np.array(summary_prune_ratios),
+        summary_pruning_modes=np.array(summary_pruning_modes),
         summary_avg_losses=np.array(summary_avg_losses),
         summary_std_losses=np.array(summary_std_losses),
         summary_avg_maes=np.array(summary_avg_maes),
@@ -738,6 +759,8 @@ def build_argparser() -> argparse.Namespace:
     parser.add_argument("--d_state", type=int, default=16, help="GraphSSM state size")
     parser.add_argument("--d_conv", type=int, default=4, help="GraphSSM conv kernel size")
     parser.add_argument("--expand", type=int, default=2, help="Expansion ratio in GraphSSM")
+    parser.add_argument("--pruning_mode", type=str, default="ordered", choices=["ordered", "unordered"], help="Pruning mode: 'ordered' for similarity-based, 'unordered' for random")
+    parser.add_argument("--test_both_modes", action="store_true", help="Test both ordered and unordered pruning modes", default=False)
     parser.add_argument("--cpu", action="store_true", help="Force CPU even if CUDA is available")
     
     # Solar dataset specific
